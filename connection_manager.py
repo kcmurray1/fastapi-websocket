@@ -24,11 +24,13 @@ class ConnectionManager:
           
 
     async def connect(self, subscriber_id: str, ws: WebSocket) -> SocketSession:
+        """create new WebSocket session for each unique subscriber_id"""
         await ws.accept()
         session = SocketSession(connection_id=uuid4().hex[:12], ws=ws)
         session.writer_task = asyncio.create_task(self._writer_loop(subscriber_id, session))
 
         async with self._lock:
+
             self._sessions[subscriber_id][session.connection_id] = session
         return session
 

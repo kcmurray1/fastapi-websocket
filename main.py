@@ -3,7 +3,7 @@ from typing import Any
 
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 
 
@@ -34,35 +34,40 @@ class OutboundMessage(BaseModel):
 
 
 @app.post("/send/{subscriber_id}")
-async def send_message(subscriber_id: str, body: OutboundMessage) -> dict[str, Any]:
-    delivered = await manager.send_to(
-        subscriber_id,
-        {"type": body.event, "to": subscriber_id, "text": body.text},
-    )
+async def send_message(subscriber_id: str, body: OutboundEnvelope) -> dict[str, Any]:
+    delivered = await manager.send_to(subscriber_id, body.model_dump())
     if delivered == 0:
         raise HTTPException(status_code=404, detail="No active connections for subscriber")
-    return {"subscriber_id": subscriber_id, "delivered_sessions": delivered}
-
+    return {
+        "subscriber_id": subscriber_id,
+        "type": body.type,
+        "task_id": body.task_id,
+        "delivered_sessions": delivered,
+    }
 
 @app.websocket("/ws/{subscriber_id}")
 async def ws_endpoint(ws: WebSocket, subscriber_id: str) -> None:
     session = await manager.connect(subscriber_id, ws)
     await manager.send_to(
         subscriber_id,
-        {"type": "system", "text": f"connected ({session.connection_id})"},
+        SystemEnvelope(text=f"connected ({session.connection_id})").model_dump(),
     )
     try:
         while True:
-            incoming = await ws.receive_json()
-            # Replace this echo with your DB persistence / agent dispatch
-            await manager.send_to(
-                subscriber_id,
-                {
-                    "type": "reply_ack",
-                    "from_connection": session.connection_id,
-                    "echo": incoming,
-                },
+            raw_incoming = await ws.receive_json()
+            try:
+                envelope = any_envelope_adapter.validate_python(raw_incoming)
+            except ValidationError as exc:
+                err = ErrorEnvelope(text=f"invalid envelope: {exc.errors()[0]['msg']}")
+                await manager.send_to(subscriber_id, err.model_dump())
+                continue
+
+            # Replace with DB persistence / GUI fan-out / agent state update
+            ack = ReplyAckEnvelope(
+                from_connection=session.connection_id,
+                echo=envelope.model_dump(),
             )
+            await manager.send_to(subscriber_id, ack.model_dump())
     except WebSocketDisconnect:
         pass
     finally:
