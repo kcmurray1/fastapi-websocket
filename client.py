@@ -20,6 +20,7 @@ async def run(subscriber_id: str) -> None:
             nonlocal active_task_id
             async for raw in ws:
                 try:
+                    # ensure msg follows envelop schema
                     msg = any_envelope_adapter.validate_json(raw)
                 except ValidationError:
                     print(f"\n[{subscriber_id} <- raw] {raw}")

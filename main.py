@@ -27,12 +27,6 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
-
-class OutboundMessage(BaseModel):
-    text: str
-    event: str = "message"
-
-
 @app.post("/send/{subscriber_id}")
 async def send_message(subscriber_id: str, body: OutboundEnvelope) -> dict[str, Any]:
     delivered = await manager.send_to(subscriber_id, body.model_dump())
@@ -72,3 +66,4 @@ async def ws_endpoint(ws: WebSocket, subscriber_id: str) -> None:
         pass
     finally:
         await manager.disconnect(subscriber_id, session.connection_id)
+        
